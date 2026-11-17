@@ -1,0 +1,7 @@
+PySide6==6.12.0
+ultralytics==8.4.199
+opencv-python==5.0.0.93
+numpy==2.4.6
+torch==2.14.1+cpu
+torchvision==0.29.1+cpu
+Pillow==13.0.0
