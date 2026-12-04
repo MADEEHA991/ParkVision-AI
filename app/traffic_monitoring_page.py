@@ -6,7 +6,8 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QFileDialog, QFrame, QMessageBox,
-    QProgressBar, QGridLayout
+    QProgressBar, QGridLayout, QSizePolicy,
+    QScrollArea
 )
 
 from backend.traffic_detector import TrafficDetector
@@ -33,7 +34,6 @@ class TrafficWorker(QThread):
 
         try:
             detector = TrafficDetector()
-
             cap = cv2.VideoCapture(self.video_path)
 
             if not cap.isOpened():
@@ -59,12 +59,10 @@ class TrafficWorker(QThread):
 
                 frame_number += 1
 
-                # Process every second frame to reduce CPU workload.
                 if frame_number % 2 != 0:
                     continue
 
                 result = detector.process_frame(frame)
-
                 annotated = result["annotated_frame"]
 
                 self.frame_updated.emit(annotated)
@@ -93,7 +91,6 @@ class TrafficWorker(QThread):
                 if sampled_frames else 0
             )
 
-            # Initial thresholds; calibrate using the camera's actual view.
             if average_vehicles < 3:
                 density = "Low"
                 congestion = "Low"
@@ -133,6 +130,7 @@ class TrafficMonitoringPage(QWidget):
         self.video_path = None
         self.worker = None
         self.latest_summary = None
+        self.current_pixmap = None
 
         self.setStyleSheet("""
             QWidget {
@@ -194,16 +192,33 @@ class TrafficMonitoringPage(QWidget):
                 background-color: #1769AA;
                 border-radius: 4px;
             }
+
+            QScrollArea {
+                border: none;
+                background-color: #F4F6FA;
+            }
         """)
 
         self.build_ui()
 
     def build_ui(self):
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 20, 24, 20)
-        main_layout.setSpacing(16)
+        # Main outer layout
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
 
+        # Scroll area prevents sections from overlapping
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.content_widget = QWidget()
+        main_layout = QVBoxLayout(self.content_widget)
+
+        main_layout.setContentsMargins(16, 12, 16, 12)
+        main_layout.setSpacing(12)
+
+        # Heading
         heading = QLabel("Traffic Monitoring")
         heading.setObjectName("heading")
 
@@ -219,10 +234,10 @@ class TrafficMonitoringPage(QWidget):
         controls_card.setObjectName("card")
 
         controls_layout = QHBoxLayout(controls_card)
-        controls_layout.setContentsMargins(16, 14, 16, 14)
+        controls_layout.setContentsMargins(16, 10, 16, 10)
 
         self.video_label = QLabel("No video selected")
-        self.video_label.setMinimumWidth(300)
+        self.video_label.setMinimumWidth(150)
         self.video_label.setWordWrap(True)
 
         self.upload_button = QPushButton("Upload Video")
@@ -243,11 +258,15 @@ class TrafficMonitoringPage(QWidget):
 
         main_layout.addWidget(controls_card)
 
-        # Video preview
+        # Video preview card
         preview_card = QFrame()
         preview_card.setObjectName("card")
+        preview_card.setMinimumHeight(420)
+        preview_card.setMaximumHeight(460)
 
         preview_layout = QVBoxLayout(preview_card)
+        preview_layout.setContentsMargins(12, 12, 12, 12)
+        preview_layout.setSpacing(8)
 
         preview_title = QLabel("Vehicle Detection Preview")
         preview_title.setStyleSheet(
@@ -256,20 +275,36 @@ class TrafficMonitoringPage(QWidget):
 
         self.preview = QLabel("Upload a video to begin analysis")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumHeight(300)
-        self.preview.setStyleSheet(
-            "background-color: #17212F; color: white; "
-            "border-radius: 6px;"
+        self.preview.setMinimumSize(300, 340)
+
+        self.preview.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding
         )
 
+        self.preview.setStyleSheet("""
+            QLabel {
+                background-color: #17212F;
+                color: white;
+                border-radius: 6px;
+            }
+        """)
+
         preview_layout.addWidget(preview_title)
-        preview_layout.addWidget(self.preview)
+        preview_layout.addWidget(self.preview, 1)
 
-        main_layout.addWidget(preview_card, 1)
+        main_layout.addWidget(preview_card)
 
-        # Vehicle statistics
+        # Separate vehicle statistics section
+        stats_title = QLabel("Vehicle Statistics")
+        stats_title.setStyleSheet(
+            "font-size: 14pt; font-weight: bold; color: #172B4D;"
+        )
+
+        main_layout.addWidget(stats_title)
+
         stats_grid = QGridLayout()
-        stats_grid.setSpacing(12)
+        stats_grid.setSpacing(10)
 
         self.metric_labels = {}
 
@@ -285,8 +320,10 @@ class TrafficMonitoringPage(QWidget):
 
             card = QFrame()
             card.setObjectName("card")
+            card.setMinimumHeight(85)
 
             layout = QVBoxLayout(card)
+            layout.setContentsMargins(10, 8, 10, 8)
 
             title_label = QLabel(title)
             title_label.setObjectName("metric_title")
@@ -303,13 +340,24 @@ class TrafficMonitoringPage(QWidget):
 
         main_layout.addLayout(stats_grid)
 
-        # Density and congestion
+        # Separate traffic status section
+        status_title = QLabel("Traffic Status")
+        status_title.setStyleSheet(
+            "font-size: 14pt; font-weight: bold; color: #172B4D;"
+        )
+
+        main_layout.addWidget(status_title)
+
         status_card = QFrame()
         status_card.setObjectName("card")
 
         status_layout = QHBoxLayout(status_card)
+        status_layout.setContentsMargins(16, 14, 16, 14)
 
-        self.density_label = QLabel("Traffic Density: Not analysed")
+        self.density_label = QLabel(
+            "Traffic Density: Not analysed"
+        )
+
         self.congestion_label = QLabel(
             "Congestion: Not analysed"
         )
@@ -319,7 +367,14 @@ class TrafficMonitoringPage(QWidget):
 
         main_layout.addWidget(status_card)
 
-        # Progress
+        # Progress section
+        progress_title = QLabel("Analysis Progress")
+        progress_title.setStyleSheet(
+            "font-size: 12pt; font-weight: bold;"
+        )
+
+        main_layout.addWidget(progress_title)
+
         self.progress = QProgressBar()
         self.progress.setValue(0)
 
@@ -328,6 +383,7 @@ class TrafficMonitoringPage(QWidget):
         self.status_label = QLabel("Ready")
         main_layout.addWidget(self.status_label)
 
+        # Save report
         self.save_button = QPushButton("Save Traffic Report")
         self.save_button.setEnabled(False)
         self.save_button.clicked.connect(self.save_report)
@@ -336,6 +392,12 @@ class TrafficMonitoringPage(QWidget):
             self.save_button,
             alignment=Qt.AlignmentFlag.AlignRight
         )
+
+        # Add spacing at bottom
+        main_layout.addStretch(1)
+
+        self.scroll_area.setWidget(self.content_widget)
+        outer_layout.addWidget(self.scroll_area)
 
     def select_video(self):
 
@@ -356,8 +418,22 @@ class TrafficMonitoringPage(QWidget):
         self.save_button.setEnabled(False)
 
         self.latest_summary = None
+        self.current_pixmap = None
         self.progress.setValue(0)
+
+        self.preview.clear()
         self.preview.setText("Ready to analyse selected video")
+
+        for label in self.metric_labels.values():
+            label.setText("0")
+
+        self.density_label.setText(
+            "Traffic Density: Not analysed"
+        )
+
+        self.congestion_label.setText(
+            "Congestion: Not analysed"
+        )
 
         self.status_label.setText("Video selected successfully")
 
@@ -377,18 +453,31 @@ class TrafficMonitoringPage(QWidget):
         for label in self.metric_labels.values():
             label.setText("0")
 
-        self.density_label.setText("Traffic Density: Analysing")
-        self.congestion_label.setText("Congestion: Analysing")
+        self.density_label.setText(
+            "Traffic Density: Analysing"
+        )
+
+        self.congestion_label.setText(
+            "Congestion: Analysing"
+        )
+
+        self.current_pixmap = None
+        self.preview.clear()
+        self.preview.setText("Processing video...")
 
         self.worker = TrafficWorker(self.video_path)
 
         self.worker.frame_updated.connect(self.update_preview)
         self.worker.stats_updated.connect(self.update_statistics)
         self.worker.progress_updated.connect(self.progress.setValue)
+
         self.worker.finished_processing.connect(
             self.analysis_finished
         )
-        self.worker.error_occurred.connect(self.analysis_error)
+
+        self.worker.error_occurred.connect(
+            self.analysis_error
+        )
 
         self.worker.start()
 
@@ -407,22 +496,40 @@ class TrafficMonitoringPage(QWidget):
             QImage.Format.Format_RGB888
         ).copy()
 
-        pixmap = QPixmap.fromImage(image)
+        self.current_pixmap = QPixmap.fromImage(image)
+        self.scale_preview()
 
-        self.preview.setPixmap(
-            pixmap.scaled(
-                self.preview.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            )
+    def scale_preview(self):
+
+        if self.current_pixmap is None:
+            return
+
+        available_size = self.preview.contentsRect().size()
+
+        if available_size.width() <= 0 or available_size.height() <= 0:
+            return
+
+        scaled_pixmap = self.current_pixmap.scaled(
+            available_size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
         )
+
+        self.preview.setPixmap(scaled_pixmap)
+
+    def resizeEvent(self, event):
+
+        super().resizeEvent(event)
+        self.scale_preview()
 
     def update_statistics(self, stats):
 
         counts = stats["vehicle_counts"]
 
         for key in ("car", "bus", "truck", "motorcycle"):
-            self.metric_labels[key].setText(str(counts.get(key, 0)))
+            self.metric_labels[key].setText(
+                str(counts.get(key, 0))
+            )
 
         self.metric_labels["total"].setText(
             str(stats["total_vehicles"])
@@ -435,7 +542,9 @@ class TrafficMonitoringPage(QWidget):
         counts = summary["vehicle_counts"]
 
         for key in ("car", "bus", "truck", "motorcycle"):
-            self.metric_labels[key].setText(str(counts[key]))
+            self.metric_labels[key].setText(
+                str(counts.get(key, 0))
+            )
 
         self.metric_labels["total"].setText(
             str(summary["total_vehicles"])
@@ -500,7 +609,9 @@ class TrafficMonitoringPage(QWidget):
             )
 
             self.save_button.setEnabled(False)
-            self.status_label.setText("Traffic report saved successfully")
+            self.status_label.setText(
+                "Traffic report saved successfully"
+            )
 
             QMessageBox.information(
                 self,

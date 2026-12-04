@@ -1,41 +1,50 @@
-import firebase_admin
-from firebase_admin import credentials, firestore
 from pathlib import Path
 
-# Project root directory
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+import firebase_admin
+from firebase_admin import credentials, firestore
 
-# Firebase credentials location
-CREDENTIALS_PATH = (
-    PROJECT_ROOT / "secrets" / "firebase-service-account.json"
+from app_paths import data_path
+
+
+# Firebase credentials stored outside the packaged application.
+CREDENTIALS_PATH = data_path(
+    Path("secrets") / "firebase-service-account.json"
 )
 
 
 def connect_firebase():
-    """Initialize Firebase and return Firestore client."""
+    """
+    Connect to Firebase and return the Firestore client.
+    """
 
     if not CREDENTIALS_PATH.exists():
         raise FileNotFoundError(
             f"Firebase credentials not found: {CREDENTIALS_PATH}"
         )
 
-    # Prevent duplicate Firebase initialization
+    # Prevent Firebase from being initialized multiple times.
     if not firebase_admin._apps:
-        credential = credentials.Certificate(str(CREDENTIALS_PATH))
-        firebase_admin.initialize_app(credential)
 
-    # Connect to Firestore
-    db = firestore.client()
+        firebase_credential = credentials.Certificate(
+            str(CREDENTIALS_PATH)
+        )
 
-    return db
+        firebase_admin.initialize_app(
+            firebase_credential
+        )
+
+    return firestore.client()
 
 
 if __name__ == "__main__":
+
     try:
         db = connect_firebase()
+
         print("Firebase connected successfully!")
-        print("Firestore database is ready.")
+        print("Firestore client initialized.")
 
     except Exception as error:
+
         print("Firebase connection failed.")
         print(f"Error: {error}")

@@ -5,13 +5,21 @@ import cloudinary
 import cloudinary.uploader
 from dotenv import load_dotenv
 
+from app_paths import data_path
 
-# Locate the project root
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-# Load environment variables
-load_dotenv(PROJECT_ROOT / ".env")
+# ==================================================
+# LOAD ENVIRONMENT VARIABLES
+# ==================================================
 
+ENV_FILE = data_path(".env")
+
+load_dotenv(ENV_FILE, override=False)
+
+
+# ==================================================
+# CONFIGURE CLOUDINARY
+# ==================================================
 
 def configure_cloudinary():
     """Configure Cloudinary using private environment variables."""
@@ -22,12 +30,17 @@ def configure_cloudinary():
 
     if not all([cloud_name, api_key, api_secret]):
         raise ValueError(
-            "Cloudinary credentials are missing. Check your .env file."
+            "Cloudinary credentials are missing. "
+            f"Please check your .env file at: {ENV_FILE}"
         )
 
-    if any(value.startswith("your_") for value in
-           [cloud_name, api_key, api_secret]):
-        raise ValueError("Replace the placeholder credentials in .env.")
+    if any(
+        value.startswith("your_")
+        for value in [cloud_name, api_key, api_secret]
+    ):
+        raise ValueError(
+            "Replace the placeholder credentials in your .env file."
+        )
 
     cloudinary.config(
         cloud_name=cloud_name,
@@ -36,6 +49,10 @@ def configure_cloudinary():
         secure=True
     )
 
+
+# ==================================================
+# UPLOAD IMAGE
+# ==================================================
 
 def upload_image(file_path, folder="parkvision/road_reports"):
     """Upload an image to Cloudinary."""
@@ -54,6 +71,10 @@ def upload_image(file_path, folder="parkvision/road_reports"):
         "format": result.get("format")
     }
 
+
+# ==================================================
+# UPLOAD VIDEO
+# ==================================================
 
 def upload_video(file_path, folder="parkvision/road_videos"):
     """Upload a video to Cloudinary."""

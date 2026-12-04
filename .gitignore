@@ -48,3 +48,26 @@ data/*history*.json
 
 # Ignore backup Python files
 *backup*.py
+
+# Build and generated application files
+build/
+dist/
+reports/
+runs/
+
+# Temporary and backup source files
+*_before_*.py
+*_backup*.py
+*.bak
+
+# Generated map
+data/interactive_map.html
+
+# Temporary recovered files
+backend/*recovered*.txt
+
+# Windows folder metadata
+desktop.ini
+
+# Windows folder metadata
+desktop.ini

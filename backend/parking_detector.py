@@ -3,6 +3,8 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
+from app_paths import resource_path
+
 
 class ParkingDetector:
     """YOLO-based vehicle detection for ParkVision AI."""
@@ -19,15 +21,16 @@ class ParkingDetector:
         model_path=None,
         confidence_threshold=0.40,
     ):
-        project_dir = Path(__file__).resolve().parent.parent
-
+        # Resolve the model path for development and packaged EXE.
         if model_path is None:
-            model_path = project_dir / "models" / "yolo11n.pt"
+            model_path = resource_path(
+                Path("models") / "yolo11n.pt"
+            )
+        else:
+            model_path = Path(model_path)
 
-        model_path = Path(model_path)
-
-        if not model_path.is_absolute():
-            model_path = project_dir / model_path
+            if not model_path.is_absolute():
+                model_path = resource_path(model_path)
 
         if not model_path.exists():
             raise FileNotFoundError(

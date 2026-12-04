@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -34,6 +36,12 @@ class RoadRepairPage(QWidget):
         self.report_rows = []
 
         self.build_interface()
+
+        # Connect evidence selection only once.
+        self.evidence_table.itemSelectionChanged.connect(
+            self.update_pdf_button_state
+        )
+
         self.refresh_reports()
 
     def build_interface(self):
@@ -168,8 +176,6 @@ class RoadRepairPage(QWidget):
         self.reports_table.verticalHeader().setVisible(False)
         self.reports_table.verticalHeader().setDefaultSectionSize(36)
 
-        # Prevent columns from automatically expanding and overlapping.
-
         header = self.reports_table.horizontalHeader()
 
         header.setSectionResizeMode(
@@ -183,17 +189,15 @@ class RoadRepairPage(QWidget):
             Qt.AlignmentFlag.AlignVCenter
         )
 
-        # Initial column widths
-
         column_widths = [
-            80,   # Report ID
-            140,  # Reported At
-            110,  # Damage Type
-            85,   # Detections
-            120,  # Report Status
-            145,  # Repair Team
-            145,  # Expected Completion
-            125,  # Repair Status
+            80,
+            140,
+            110,
+            85,
+            120,
+            145,
+            145,
+            125,
         ]
 
         for column, width in enumerate(column_widths):
@@ -291,15 +295,9 @@ class RoadRepairPage(QWidget):
         evidence_layout = QFormLayout(evidence_group)
 
         self.evidence_type = QComboBox()
-        self.evidence_type.addItem(
-            "Before Repair", "before"
-        )
-        self.evidence_type.addItem(
-            "After Repair", "after"
-        )
-        self.evidence_type.addItem(
-            "Other Evidence", "other"
-        )
+        self.evidence_type.addItem("Before Repair", "before")
+        self.evidence_type.addItem("After Repair", "after")
+        self.evidence_type.addItem("Other Evidence", "other")
 
         file_layout = QHBoxLayout()
 
@@ -372,6 +370,10 @@ class RoadRepairPage(QWidget):
             QAbstractItemView.SelectionBehavior.SelectRows
         )
 
+        self.evidence_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+
         self.evidence_table.setWordWrap(False)
         self.evidence_table.setMinimumHeight(150)
 
@@ -396,6 +398,22 @@ class RoadRepairPage(QWidget):
 
         evidence_history_layout.addWidget(
             self.evidence_table
+        )
+
+        # New PDF report button
+
+        self.generate_pdf_button = QPushButton(
+            "Generate Evidence PDF Report"
+        )
+
+        self.generate_pdf_button.setEnabled(False)
+
+        self.generate_pdf_button.clicked.connect(
+            self.generate_evidence_pdf
+        )
+
+        evidence_history_layout.addWidget(
+            self.generate_pdf_button
         )
 
         layout.addWidget(evidence_history_group)
@@ -442,6 +460,11 @@ class RoadRepairPage(QWidget):
                 background: #1D4ED8;
             }
 
+            QPushButton:disabled {
+                background: #94A3B8;
+                color: white;
+            }
+
             QTableWidget {
                 background: white;
                 border: 1px solid #E2E8F0;
@@ -460,7 +483,6 @@ class RoadRepairPage(QWidget):
                 font-weight: bold;
             }
         """)
-
     def refresh_reports(self, select_report_id=None):
 
         try:
@@ -491,8 +513,6 @@ class RoadRepairPage(QWidget):
                 for column, value in enumerate(values):
 
                     item = QTableWidgetItem(str(value))
-
-                    # Show complete cell text when hovering.
                     item.setToolTip(str(value))
 
                     self.reports_table.setItem(
@@ -547,6 +567,7 @@ class RoadRepairPage(QWidget):
 
             self.update_status_button.setEnabled(False)
             self.evidence_table.setRowCount(0)
+            self.generate_pdf_button.setEnabled(False)
 
             return
 
@@ -833,36 +854,170 @@ class RoadRepairPage(QWidget):
 
     def refresh_evidence(self, report_id):
 
-        evidence = self.manager.get_repair_evidence(report_id)
+        try:
+            evidence = self.manager.get_repair_evidence(report_id)
 
-        self.evidence_table.setRowCount(0)
+            self.evidence_table.setRowCount(0)
+            self.generate_pdf_button.setEnabled(False)
 
-        for item in evidence:
+            for item in evidence:
 
-            row = self.evidence_table.rowCount()
-            self.evidence_table.insertRow(row)
+                row = self.evidence_table.rowCount()
+                self.evidence_table.insertRow(row)
 
-            local_path = item.get("local_file_path") or ""
-            cloud_url = item.get("cloudinary_url")
+                local_path = item.get("local_file_path") or ""
+                cloud_url = item.get("cloudinary_url")
 
-            file_display = (
-                cloud_url or Path(local_path).name
+                file_display = (
+                    cloud_url or Path(local_path).name
+                )
+
+                values = [
+                    item.get("id"),
+                    item.get("evidence_type"),
+                    item.get("uploaded_at"),
+                    file_display,
+                ]
+
+                for column, value in enumerate(values):
+
+                    table_item = QTableWidgetItem(str(value))
+                    table_item.setToolTip(str(value))
+
+                    self.evidence_table.setItem(
+                        row,
+                        column,
+                        table_item
+                    )
+
+        except Exception as error:
+
+            QMessageBox.critical(
+                self,
+                "Evidence Loading Error",
+                str(error)
             )
 
-            values = [
-                item.get("id"),
-                item.get("evidence_type"),
-                item.get("uploaded_at"),
-                file_display,
-            ]
+    # Enable PDF button when evidence is selected.
 
-            for column, value in enumerate(values):
+    def update_pdf_button_state(self):
 
-                table_item = QTableWidgetItem(str(value))
-                table_item.setToolTip(str(value))
+        selected = (
+            self.evidence_table.currentRow() >= 0
+            and self.evidence_table.rowCount() > 0
+        )
 
-                self.evidence_table.setItem(
-                    row,
-                    column,
-                    table_item
+        self.generate_pdf_button.setEnabled(selected)
+
+    # Generate PDF report for selected evidence.
+
+    def generate_evidence_pdf(self):
+
+        row = self.evidence_table.currentRow()
+
+        if row < 0:
+
+            QMessageBox.warning(
+                self,
+                "Select Evidence",
+                "Please select an evidence record first."
+            )
+
+            return
+
+        evidence_item = self.evidence_table.item(row, 0)
+
+        if evidence_item is None:
+
+            QMessageBox.warning(
+                self,
+                "Evidence Error",
+                "Unable to read the selected evidence ID."
+            )
+
+            return
+
+        try:
+            evidence_id = int(evidence_item.text())
+
+        except ValueError:
+
+            QMessageBox.warning(
+                self,
+                "Evidence Error",
+                "Invalid evidence ID."
+            )
+
+            return
+
+        output_dir = QFileDialog.getExistingDirectory(
+            self,
+            "Select PDF Report Save Location",
+            str(Path.home())
+        )
+
+        if not output_dir:
+            return
+
+        try:
+
+            from backend.report_generator import (
+                generate_evidence_report
+            )
+
+            pdf_path = generate_evidence_report(
+                evidence_id,
+                output_dir=output_dir
+            )
+
+            if not pdf_path:
+
+                QMessageBox.warning(
+                    self,
+                    "PDF Generation Failed",
+                    "The PDF report generator did not return a file path."
                 )
+
+                return
+
+            pdf_path = Path(pdf_path)
+
+            if not pdf_path.is_file():
+
+                QMessageBox.warning(
+                    self,
+                    "PDF Not Found",
+                    f"PDF generation did not produce the expected file:\n"
+                    f"{pdf_path}"
+                )
+
+                return
+
+            QMessageBox.information(
+                self,
+                "PDF Generated Successfully",
+                f"Evidence PDF report generated successfully.\n\n"
+                f"Evidence ID: {evidence_id}\n\n"
+                f"Saved at:\n{pdf_path}"
+            )
+
+            answer = QMessageBox.question(
+                self,
+                "Open PDF Report",
+                "Would you like to open the generated PDF report?"
+            )
+
+            if answer == QMessageBox.StandardButton.Yes:
+
+                QDesktopServices.openUrl(
+                    QUrl.fromLocalFile(str(pdf_path.resolve()))
+                )
+
+        except Exception as error:
+
+            QMessageBox.critical(
+                self,
+                "PDF Generation Error",
+                f"Unable to generate the evidence PDF report.\n\n"
+                f"Error: {error}"
+            )

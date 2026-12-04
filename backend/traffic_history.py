@@ -1,12 +1,14 @@
-import json
+﻿import json
 from pathlib import Path
 from datetime import datetime
 
 from database.db_connection import get_connection
+from app_paths import seed_user_file
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-HISTORY_FILE = PROJECT_ROOT / "data" / "traffic_history.json"
+HISTORY_FILE = seed_user_file(
+    Path("data") / "traffic_history.json"
+)
 
 
 def load_traffic_history():
@@ -54,7 +56,6 @@ def save_traffic_result(
         "duration_seconds": round(float(duration_seconds), 2),
     }
 
-    # Save to SQLite.
     connection = get_connection()
 
     try:
@@ -97,7 +98,6 @@ def save_traffic_result(
     finally:
         connection.close()
 
-    # Preserve existing JSON history.
     records = load_traffic_history()
     records.append(record)
 

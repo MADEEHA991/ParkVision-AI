@@ -1,14 +1,14 @@
-import json
-import sqlite3
+﻿import json
 from pathlib import Path
 from datetime import datetime
 
 from database.db_connection import get_connection
+from app_paths import seed_user_file
 
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-
-HISTORY_FILE = PROJECT_DIR / "data" / "parking_history.json"
+HISTORY_FILE = seed_user_file(
+    Path("data") / "parking_history.json"
+)
 
 
 def save_parking_result(result, image_path=None):
@@ -40,7 +40,6 @@ def save_parking_result(result, image_path=None):
         )
     }
 
-    # Save to SQLite first.
     connection = get_connection()
 
     try:
@@ -75,7 +74,6 @@ def save_parking_result(result, image_path=None):
     finally:
         connection.close()
 
-    # Preserve existing JSON history.
     history.append(record)
 
     with open(HISTORY_FILE, "w", encoding="utf-8") as file:
@@ -85,7 +83,6 @@ def save_parking_result(result, image_path=None):
 
 
 def load_parking_history():
-
     if not HISTORY_FILE.exists():
         return []
 

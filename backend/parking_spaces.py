@@ -1,18 +1,22 @@
 import json
 from pathlib import Path
 
+from app_paths import seed_user_file
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
 
-PARKING_SPACES_FILE = (
-    PROJECT_DIR / "data" / "parking_spaces.json"
+PARKING_SPACES_FILE = seed_user_file(
+    Path("data") / "parking_spaces.json"
 )
 
 
 def load_parking_spaces(file_path=None):
     """Load and validate calibrated parking-space rectangles."""
 
-    path = Path(file_path) if file_path else PARKING_SPACES_FILE
+    path = (
+        Path(file_path)
+        if file_path
+        else PARKING_SPACES_FILE
+    )
 
     if not path.exists():
         raise FileNotFoundError(
@@ -23,7 +27,9 @@ def load_parking_spaces(file_path=None):
         raw_spaces = json.load(file)
 
     if not isinstance(raw_spaces, list):
-        raise ValueError("Parking-space data must be a JSON list.")
+        raise ValueError(
+            "Parking-space data must be a JSON list."
+        )
 
     spaces = []
 
@@ -75,11 +81,7 @@ def check_parking_spaces(
     occupancy_threshold=0.20,
     file_path=None,
 ):
-    """
-    Determine whether calibrated parking spaces are occupied.
-
-    Returns one result per parking space.
-    """
+    """Determine whether calibrated parking spaces are occupied."""
 
     if not 0 <= occupancy_threshold <= 1:
         raise ValueError(

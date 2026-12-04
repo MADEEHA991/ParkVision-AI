@@ -1,6 +1,8 @@
 from pathlib import Path
 from datetime import datetime
 
+from app_paths import resource_path, data_path
+
 from PySide6.QtCore import QObject, QThread, Signal, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -24,7 +26,8 @@ from backend.road_damage_history import RoadDamageHistory
 from backend.cloudinary_manager import upload_image, upload_video
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Resource folder works in development and packaged EXE.
+PROJECT_ROOT = resource_path("")
 
 
 class RoadDamageWorker(QObject):
@@ -42,9 +45,8 @@ class RoadDamageWorker(QObject):
                 "%Y%m%d_%H%M%S_%f"
             )
 
-            output_folder = (
-                PROJECT_ROOT / "runs" / "road_damage"
-            )
+            # Writable output folder.
+            output_folder = data_path("runs/road_damage")
             output_folder.mkdir(
                 parents=True,
                 exist_ok=True
@@ -60,9 +62,9 @@ class RoadDamageWorker(QObject):
                     / f"annotated_image_{timestamp}.jpg"
                 )
 
-                model_path = (
-                    PROJECT_ROOT
-                    / "models"
+                # Bundled road damage model.
+                model_path = resource_path(
+                    Path("models")
                     / "road_damage"
                     / "road_damage.pt"
                 )
@@ -78,7 +80,7 @@ class RoadDamageWorker(QObject):
                     save_path=output_path
                 )
 
-                # Upload the annotated image.
+                # Upload annotated image.
                 try:
                     cloudinary_result = upload_image(
                         result["saved_image"]
@@ -112,7 +114,7 @@ class RoadDamageWorker(QObject):
                     output_path=output_path
                 )
 
-                # Upload the annotated video.
+                # Upload annotated video.
                 try:
                     cloudinary_result = upload_video(
                         result["output_video"]
@@ -177,7 +179,6 @@ class RoadDamagePage(QWidget):
         main_layout.addWidget(description)
 
         # Image detection section.
-
         image_group = QGroupBox("Road Damage Image Detection")
         image_layout = QVBoxLayout(image_group)
 
@@ -203,11 +204,9 @@ class RoadDamagePage(QWidget):
         image_row.addWidget(self.image_detect_button)
 
         image_layout.addLayout(image_row)
-
         main_layout.addWidget(image_group)
 
         # Video detection section.
-
         video_group = QGroupBox("Road Damage Video Detection")
         video_layout = QVBoxLayout(video_group)
 
@@ -233,11 +232,9 @@ class RoadDamagePage(QWidget):
         video_row.addWidget(self.video_detect_button)
 
         video_layout.addLayout(video_row)
-
         main_layout.addWidget(video_group)
 
         # Progress indicator.
-
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.hide()
@@ -245,7 +242,6 @@ class RoadDamagePage(QWidget):
         main_layout.addWidget(self.progress)
 
         # Results section.
-
         results_group = QGroupBox("Detection Results")
         results_layout = QVBoxLayout(results_group)
 
@@ -262,7 +258,9 @@ class RoadDamagePage(QWidget):
         self.image_preview = QLabel(
             "Annotated image preview will appear here."
         )
-        self.image_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image_preview.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
         self.image_preview.setMinimumHeight(220)
         self.image_preview.setStyleSheet(
             """
@@ -291,7 +289,6 @@ class RoadDamagePage(QWidget):
         )
 
         self.detection_table.setMinimumHeight(180)
-
         results_layout.addWidget(self.detection_table)
 
         main_layout.addWidget(results_group, 1)
@@ -528,7 +525,6 @@ class RoadDamagePage(QWidget):
                     ))
 
         # Display at most 300 detection rows.
-
         display_entries = entries[:300]
 
         self.detection_table.setRowCount(

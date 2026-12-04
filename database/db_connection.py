@@ -1,10 +1,13 @@
-import sqlite3
+﻿import sqlite3
 from pathlib import Path
 
+from app_paths import data_path, seed_user_file
 
-# Project and database paths
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATABASE_PATH = PROJECT_ROOT / "database" / "parkvision.db"
+# Use the existing database during development.
+# In the packaged application, seed the original database into AppData.
+DATABASE_PATH = seed_user_file(
+    Path("database") / "parkvision.db"
+)
 
 
 def get_connection():

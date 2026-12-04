@@ -1,11 +1,13 @@
-from pathlib import Path
-
 import cv2
+from pathlib import Path
 from ultralytics import YOLO
 
+from app_paths import resource_path
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-MODEL_PATH = PROJECT_DIR / "models" / "parking_lot.pt"
+
+MODEL_PATH = resource_path(
+    Path("models") / "parking_lot.pt"
+)
 
 
 class ParkingModel:
@@ -50,16 +52,15 @@ class ParkingModel:
 
             if class_name == "space-occupied":
                 occupied += 1
-                color = (0, 0, 220)       # Red
+                color = (0, 0, 220)
 
             elif class_name == "space-empty":
                 available += 1
-                color = (0, 190, 0)       # Green
+                color = (0, 190, 0)
 
             else:
                 continue
 
-            # Draw bounding box only: no labels or confidence scores
             cv2.rectangle(
                 annotated_image,
                 (x1, y1),

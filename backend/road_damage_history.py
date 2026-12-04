@@ -1,12 +1,10 @@
-import json
+﻿import json
 import uuid
 from pathlib import Path
 from datetime import datetime
 
 from database.db_connection import get_connection
-
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from app_paths import seed_user_file
 
 
 class RoadDamageHistory:
@@ -16,7 +14,7 @@ class RoadDamageHistory:
         self.history_path = Path(history_path)
 
         if not self.history_path.is_absolute():
-            self.history_path = PROJECT_ROOT / self.history_path
+            self.history_path = seed_user_file(self.history_path)
 
         self.history_path.parent.mkdir(
             parents=True,
@@ -63,7 +61,6 @@ class RoadDamageHistory:
             detection_result.get("detection_records", [])
         )
 
-        # Flatten video detections for confidence and damage analysis.
         if is_video:
             flat_detections = [
                 detection
@@ -98,7 +95,6 @@ class RoadDamageHistory:
         image_upload = cloudinary_image or {}
         video_upload = cloudinary_video or {}
 
-        # Preserve the existing image JSON record structure.
         if is_video:
             record = {
                 "timestamp": timestamp,
@@ -169,7 +165,6 @@ class RoadDamageHistory:
 
             report_id = cursor.lastrowid
 
-            # Add the report to the future Firebase sync queue.
             connection.execute(
                 """
                 INSERT INTO sync_queue (
@@ -201,7 +196,6 @@ class RoadDamageHistory:
         finally:
             connection.close()
 
-        # Append to existing JSON history.
         history.append(record)
 
         with open(
