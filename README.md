@@ -134,30 +134,19 @@ Project Structure
 
 
 
+```text
 ParkVision-AI/
-
-â”‚
-
-â”œâ”€â”€ app/                 # Desktop application interface
-
-â”œâ”€â”€ backend/             # AI detection and application logic
-
-â”œâ”€â”€ database/            # Database and Firebase integration
-
-â”œâ”€â”€ models/              # AI model files
-
-â”œâ”€â”€ data/                # Application data
-
-â”œâ”€â”€ assets/              # Application assets
-
-â”œâ”€â”€ app\_paths.py         # Application resource paths
-
-â”œâ”€â”€ requirements.txt     # Python dependencies
-
-â”œâ”€â”€ ParkVision-AI.spec   # PyInstaller configuration
-
-â””â”€â”€ README.md
-
+│
+├── app/                  # Desktop application interface
+├── backend/              # AI detection and application logic
+├── database/             # Database and Firebase integration
+├── models/               # AI model files
+├── data/                 # Application data
+├── assets/               # Application assets
+├── app_paths.py          # Application resource paths
+├── requirements.txt      # Python dependencies
+├── ParkVision-AI.spec    # PyInstaller configuration
+└── README.md             # Project documentation
 
 
 Installation and Setup
