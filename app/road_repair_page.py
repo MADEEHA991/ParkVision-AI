@@ -37,7 +37,6 @@ class RoadRepairPage(QWidget):
 
         self.build_interface()
 
-        # Connect evidence selection only once.
         self.evidence_table.itemSelectionChanged.connect(
             self.update_pdf_button_state
         )
@@ -52,6 +51,12 @@ class RoadRepairPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
 
         content = QWidget()
         layout = QVBoxLayout(content)
@@ -123,7 +128,7 @@ class RoadRepairPage(QWidget):
 
         layout.addLayout(summary_layout)
 
-        # Road Damage Reports
+        # Road damage reports
 
         reports_group = QGroupBox("Road Damage Reports")
         reports_layout = QVBoxLayout(reports_group)
@@ -190,14 +195,7 @@ class RoadRepairPage(QWidget):
         )
 
         column_widths = [
-            80,
-            140,
-            110,
-            85,
-            120,
-            145,
-            145,
-            125,
+            80, 140, 110, 85, 120, 145, 145, 125
         ]
 
         for column, width in enumerate(column_widths):
@@ -247,10 +245,9 @@ class RoadRepairPage(QWidget):
         assign_button.clicked.connect(self.assign_repair)
 
         assignment_layout.addRow(assign_button)
-
         layout.addWidget(assignment_group)
 
-        # Repair status
+        # Update repair progress
 
         status_group = QGroupBox("Update Repair Progress")
         status_layout = QFormLayout(status_group)
@@ -278,12 +275,13 @@ class RoadRepairPage(QWidget):
             "Update Repair Status"
         )
 
+        self.update_status_button.setEnabled(False)
+
         self.update_status_button.clicked.connect(
             self.update_repair_status
         )
 
         status_layout.addRow(self.update_status_button)
-
         layout.addWidget(status_group)
 
         # Repair evidence
@@ -339,10 +337,9 @@ class RoadRepairPage(QWidget):
         )
 
         evidence_layout.addRow(save_evidence_button)
-
         layout.addWidget(evidence_group)
 
-        # Evidence history
+        # Saved evidence records
 
         evidence_history_group = QGroupBox(
             "Saved Evidence Records"
@@ -400,8 +397,6 @@ class RoadRepairPage(QWidget):
             self.evidence_table
         )
 
-        # New PDF report button
-
         self.generate_pdf_button = QPushButton(
             "Generate Evidence PDF Report"
         )
@@ -417,8 +412,6 @@ class RoadRepairPage(QWidget):
         )
 
         layout.addWidget(evidence_history_group)
-
-        self.update_status_button.setEnabled(False)
 
         # Page styling
 
@@ -483,6 +476,9 @@ class RoadRepairPage(QWidget):
                 font-weight: bold;
             }
         """)
+
+    # Refresh road damage reports
+
     def refresh_reports(self, select_report_id=None):
 
         try:
@@ -525,13 +521,17 @@ class RoadRepairPage(QWidget):
 
                 for row in range(self.reports_table.rowCount()):
 
-                    if int(
-                        self.reports_table.item(row, 0).text()
-                    ) == select_report_id:
+                    item = self.reports_table.item(row, 0)
 
-                        self.reports_table.selectRow(row)
+                    if item and int(item.text()) == int(select_report_id):
+
                         self.reports_table.setCurrentCell(row, 0)
+                        self.reports_table.selectRow(row)
+                        self.load_selected_report()
                         break
+
+            else:
+                self.update_status_button.setEnabled(False)
 
         except Exception as error:
 
@@ -540,6 +540,7 @@ class RoadRepairPage(QWidget):
                 "Report Loading Error",
                 str(error)
             )
+        # Get selected report ID
 
     def get_selected_report(self):
 
@@ -555,9 +556,36 @@ class RoadRepairPage(QWidget):
 
             return None
 
-        return int(
-            self.reports_table.item(row, 0).text()
-        )
+        item = self.reports_table.item(row, 0)
+
+        if item is None:
+            return None
+
+        try:
+            return int(item.text())
+
+        except ValueError:
+            return None
+
+    def get_current_report_id(self):
+
+        row = self.reports_table.currentRow()
+
+        if row < 0:
+            return None
+
+        item = self.reports_table.item(row, 0)
+
+        if item is None:
+            return None
+
+        try:
+            return int(item.text())
+
+        except ValueError:
+            return None
+
+    # Load selected report information
 
     def load_selected_report(self):
 
@@ -574,12 +602,14 @@ class RoadRepairPage(QWidget):
         report = next(
             (
                 item for item in self.report_rows
-                if item["report_id"] == report_id
+                if int(item["report_id"]) == report_id
             ),
             None
         )
 
         if report is None:
+
+            self.update_status_button.setEnabled(False)
             return
 
         self.team_input.setText(
@@ -597,8 +627,8 @@ class RoadRepairPage(QWidget):
         if index >= 0:
             self.status_combo.setCurrentIndex(index)
 
-        has_assignment = (
-            report.get("assignment_id") is not None
+        has_assignment = bool(
+            report.get("assignment_id")
         )
 
         self.update_status_button.setEnabled(
@@ -607,19 +637,7 @@ class RoadRepairPage(QWidget):
 
         self.refresh_evidence(report_id)
 
-    def get_current_report_id(self):
-
-        row = self.reports_table.currentRow()
-
-        if row < 0:
-            return None
-
-        item = self.reports_table.item(row, 0)
-
-        if item is None:
-            return None
-
-        return int(item.text())
+    # Assign repair team
 
     def assign_repair(self):
 
@@ -638,12 +656,13 @@ class RoadRepairPage(QWidget):
                 "Please enter a repair team name."
             )
 
+            self.team_input.setFocus()
             return
 
         report = next(
             (
                 item for item in self.report_rows
-                if item["report_id"] == report_id
+                if int(item["report_id"]) == report_id
             ),
             None
         )
@@ -676,7 +695,11 @@ class RoadRepairPage(QWidget):
                 remarks or None
             )
 
+            # Refresh and reselect the same report.
             self.refresh_reports(report_id)
+
+            # Make the status button available after assignment.
+            self.load_selected_report()
 
             QMessageBox.information(
                 self,
@@ -692,6 +715,8 @@ class RoadRepairPage(QWidget):
                 str(error)
             )
 
+    # Update repair status
+
     def update_repair_status(self):
 
         report_id = self.get_selected_report()
@@ -702,12 +727,22 @@ class RoadRepairPage(QWidget):
         report = next(
             (
                 item for item in self.report_rows
-                if item["report_id"] == report_id
+                if int(item["report_id"]) == report_id
             ),
             None
         )
 
-        if not report or not report.get("assignment_id"):
+        if not report:
+
+            QMessageBox.warning(
+                self,
+                "Report Not Found",
+                "The selected road damage report could not be found."
+            )
+
+            return
+
+        if not report.get("assignment_id"):
 
             QMessageBox.warning(
                 self,
@@ -715,6 +750,7 @@ class RoadRepairPage(QWidget):
                 "Assign a repair team before updating status."
             )
 
+            self.update_status_button.setEnabled(False)
             return
 
         assignment_id = report["assignment_id"]
@@ -722,6 +758,18 @@ class RoadRepairPage(QWidget):
         status = self.status_combo.currentData()
 
         remarks = self.status_remarks.text().strip()
+
+        if not status:
+
+            QMessageBox.warning(
+                self,
+                "Select Status",
+                "Please select a repair status."
+            )
+
+            return
+
+        self.update_status_button.setEnabled(False)
 
         try:
 
@@ -733,6 +781,10 @@ class RoadRepairPage(QWidget):
 
             self.refresh_reports(report_id)
 
+            self.load_selected_report()
+
+            self.status_remarks.clear()
+
             QMessageBox.information(
                 self,
                 "Status Updated",
@@ -741,11 +793,15 @@ class RoadRepairPage(QWidget):
 
         except Exception as error:
 
+            self.update_status_button.setEnabled(True)
+
             QMessageBox.critical(
                 self,
                 "Status Update Error",
                 str(error)
             )
+
+    # Browse repair evidence image
 
     def browse_evidence(self):
 
@@ -758,6 +814,8 @@ class RoadRepairPage(QWidget):
 
         if file_path:
             self.evidence_path.setText(file_path)
+
+    # Save repair evidence
 
     def save_evidence(self):
 
@@ -852,10 +910,15 @@ class RoadRepairPage(QWidget):
                 str(error)
             )
 
+    # Refresh evidence history
+
     def refresh_evidence(self, report_id):
 
         try:
-            evidence = self.manager.get_repair_evidence(report_id)
+
+            evidence = self.manager.get_repair_evidence(
+                report_id
+            )
 
             self.evidence_table.setRowCount(0)
             self.generate_pdf_button.setEnabled(False)
@@ -898,7 +961,7 @@ class RoadRepairPage(QWidget):
                 str(error)
             )
 
-    # Enable PDF button when evidence is selected.
+    # Enable PDF button when evidence is selected
 
     def update_pdf_button_state(self):
 
@@ -909,7 +972,7 @@ class RoadRepairPage(QWidget):
 
         self.generate_pdf_button.setEnabled(selected)
 
-    # Generate PDF report for selected evidence.
+    # Generate PDF report for selected evidence
 
     def generate_evidence_pdf(self):
 
@@ -1010,7 +1073,9 @@ class RoadRepairPage(QWidget):
             if answer == QMessageBox.StandardButton.Yes:
 
                 QDesktopServices.openUrl(
-                    QUrl.fromLocalFile(str(pdf_path.resolve()))
+                    QUrl.fromLocalFile(
+                        str(pdf_path.resolve())
+                    )
                 )
 
         except Exception as error:

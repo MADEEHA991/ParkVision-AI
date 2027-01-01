@@ -1,10 +1,12 @@
 from pathlib import Path
 from datetime import datetime
 
+import cv2
+
 from app_paths import resource_path, data_path
 
 from PySide6.QtCore import QObject, QThread, Signal, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QImage
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -17,7 +19,9 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
     QProgressBar,
-    QMessageBox
+    QMessageBox,
+    QScrollArea,
+    QSizePolicy,
 )
 
 from backend.road_damage_detector import RoadDamageDetector
@@ -26,7 +30,6 @@ from backend.road_damage_history import RoadDamageHistory
 from backend.cloudinary_manager import upload_image, upload_video
 
 
-# Resource folder works in development and packaged EXE.
 PROJECT_ROOT = resource_path("")
 
 
@@ -45,7 +48,6 @@ class RoadDamageWorker(QObject):
                 "%Y%m%d_%H%M%S_%f"
             )
 
-            # Writable output folder.
             output_folder = data_path("runs/road_damage")
             output_folder.mkdir(
                 parents=True,
@@ -62,7 +64,6 @@ class RoadDamageWorker(QObject):
                     / f"annotated_image_{timestamp}.jpg"
                 )
 
-                # Bundled road damage model.
                 model_path = resource_path(
                     Path("models")
                     / "road_damage"
@@ -80,7 +81,6 @@ class RoadDamageWorker(QObject):
                     save_path=output_path
                 )
 
-                # Upload annotated image.
                 try:
                     cloudinary_result = upload_image(
                         result["saved_image"]
@@ -114,7 +114,6 @@ class RoadDamageWorker(QObject):
                     output_path=output_path
                 )
 
-                # Upload annotated video.
                 try:
                     cloudinary_result = upload_video(
                         result["output_video"]
@@ -149,6 +148,69 @@ class RoadDamageWorker(QObject):
             )
 
 
+class ImagePreview(QLabel):
+
+    def __init__(self):
+        super().__init__()
+
+        self.original_pixmap = None
+
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedHeight(420)
+        self.setMinimumWidth(300)
+
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed
+        )
+
+        self.setStyleSheet("""
+            QLabel {
+                background: #F1F5F9;
+                border: 1px solid #CBD5E1;
+                border-radius: 8px;
+                color: #64748B;
+                padding: 8px;
+                font-size: 13px;
+            }
+        """)
+
+        self.setText(
+            "Annotated image or video preview will appear here."
+        )
+
+    def set_image(self, pixmap):
+        self.original_pixmap = pixmap
+        self.update_preview()
+
+    def clear_preview(self, message):
+        self.original_pixmap = None
+        self.clear()
+        self.setText(message)
+
+    def update_preview(self):
+
+        if self.original_pixmap is None:
+            return
+
+        if self.original_pixmap.isNull():
+            return
+
+        available_size = self.contentsRect().size()
+
+        scaled_pixmap = self.original_pixmap.scaled(
+            available_size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+
+        self.setPixmap(scaled_pixmap)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.update_preview()
+
+
 class RoadDamagePage(QWidget):
 
     def __init__(self):
@@ -164,30 +226,107 @@ class RoadDamagePage(QWidget):
 
     def build_interface(self):
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setSpacing(15)
+        page_layout = QVBoxLayout(self)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
 
+        # Scroll area.
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+
+        self.scroll_area.setFrameShape(
+            QScrollArea.Shape.NoFrame
+        )
+
+        self.scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        self.scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        self.scroll_area.setStyleSheet("""
+            QScrollArea {
+                background: transparent;
+                border: none;
+            }
+
+            QScrollBar:vertical {
+                background: #E2E8F0;
+                width: 11px;
+                margin: 0px;
+                border-radius: 5px;
+            }
+
+            QScrollBar::handle:vertical {
+                background: #94A3B8;
+                min-height: 35px;
+                border-radius: 5px;
+            }
+
+            QScrollBar::handle:vertical:hover {
+                background: #64748B;
+            }
+
+            QScrollBar::add-line:vertical,
+            QScrollBar::sub-line:vertical {
+                height: 0px;
+            }
+        """)
+
+        self.content_widget = QWidget()
+
+        main_layout = QVBoxLayout(self.content_widget)
+
+        main_layout.setContentsMargins(
+            20, 16, 20, 20
+        )
+
+        main_layout.setSpacing(16)
+
+        self.scroll_area.setWidget(
+            self.content_widget
+        )
+
+        page_layout.addWidget(self.scroll_area)
+
+        # Description.
         description = QLabel(
             "Detect potholes and road damage from images "
             "and videos using the trained YOLO model."
         )
+
         description.setWordWrap(True)
+
         description.setStyleSheet(
             "font-size: 14px; color: #64748B;"
         )
 
         main_layout.addWidget(description)
 
-        # Image detection section.
-        image_group = QGroupBox("Road Damage Image Detection")
+        # Image detection.
+        image_group = QGroupBox(
+            "Road Damage Image Detection"
+        )
+
         image_layout = QVBoxLayout(image_group)
+        image_layout.setSpacing(12)
 
         image_row = QHBoxLayout()
+        image_row.setSpacing(10)
 
-        self.image_path_label = QLabel("No image selected")
+        self.image_path_label = QLabel(
+            "No image selected"
+        )
+
         self.image_path_label.setWordWrap(True)
+        self.image_path_label.setMinimumWidth(150)
 
-        self.image_browse_button = QPushButton("Choose Image")
+        self.image_browse_button = QPushButton(
+            "Choose Image"
+        )
+
         self.image_browse_button.clicked.connect(
             self.choose_image
         )
@@ -195,27 +334,49 @@ class RoadDamagePage(QWidget):
         self.image_detect_button = QPushButton(
             "Detect and Save Image Report"
         )
+
         self.image_detect_button.clicked.connect(
             self.detect_image
         )
 
-        image_row.addWidget(self.image_path_label, 1)
-        image_row.addWidget(self.image_browse_button)
-        image_row.addWidget(self.image_detect_button)
+        image_row.addWidget(
+            self.image_path_label, 1
+        )
+
+        image_row.addWidget(
+            self.image_browse_button
+        )
+
+        image_row.addWidget(
+            self.image_detect_button
+        )
 
         image_layout.addLayout(image_row)
+
         main_layout.addWidget(image_group)
 
-        # Video detection section.
-        video_group = QGroupBox("Road Damage Video Detection")
+        # Video detection.
+        video_group = QGroupBox(
+            "Road Damage Video Detection"
+        )
+
         video_layout = QVBoxLayout(video_group)
+        video_layout.setSpacing(12)
 
         video_row = QHBoxLayout()
+        video_row.setSpacing(10)
 
-        self.video_path_label = QLabel("No video selected")
+        self.video_path_label = QLabel(
+            "No video selected"
+        )
+
         self.video_path_label.setWordWrap(True)
+        self.video_path_label.setMinimumWidth(150)
 
-        self.video_browse_button = QPushButton("Choose Video")
+        self.video_browse_button = QPushButton(
+            "Choose Video"
+        )
+
         self.video_browse_button.clicked.connect(
             self.choose_video
         )
@@ -223,60 +384,66 @@ class RoadDamagePage(QWidget):
         self.video_detect_button = QPushButton(
             "Detect and Save Video Report"
         )
+
         self.video_detect_button.clicked.connect(
             self.detect_video
         )
 
-        video_row.addWidget(self.video_path_label, 1)
-        video_row.addWidget(self.video_browse_button)
-        video_row.addWidget(self.video_detect_button)
+        video_row.addWidget(
+            self.video_path_label, 1
+        )
+
+        video_row.addWidget(
+            self.video_browse_button
+        )
+
+        video_row.addWidget(
+            self.video_detect_button
+        )
 
         video_layout.addLayout(video_row)
+
         main_layout.addWidget(video_group)
 
         # Progress indicator.
         self.progress = QProgressBar()
+
         self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(8)
         self.progress.hide()
 
         main_layout.addWidget(self.progress)
 
-        # Results section.
-        results_group = QGroupBox("Detection Results")
+        # Detection results.
+        results_group = QGroupBox(
+            "Detection Results"
+        )
+
         results_layout = QVBoxLayout(results_group)
+        results_layout.setSpacing(12)
 
         self.status_label = QLabel(
             "Select an image or video to begin."
         )
+
         self.status_label.setWordWrap(True)
+
         self.status_label.setStyleSheet(
             "font-size: 14px; color: #64748B;"
         )
 
         results_layout.addWidget(self.status_label)
 
-        self.image_preview = QLabel(
-            "Annotated image preview will appear here."
-        )
-        self.image_preview.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
-        self.image_preview.setMinimumHeight(220)
-        self.image_preview.setStyleSheet(
-            """
-            QLabel {
-                background: white;
-                border: 1px solid #CBD5E1;
-                border-radius: 8px;
-                color: #64748B;
-                padding: 10px;
-            }
-            """
+        self.image_preview = ImagePreview()
+
+        results_layout.addWidget(
+            self.image_preview
         )
 
-        results_layout.addWidget(self.image_preview)
-
+        # Detection table.
         self.detection_table = QTableWidget(0, 4)
+
         self.detection_table.setHorizontalHeaderLabels([
             "Frame",
             "Damage Type",
@@ -288,11 +455,31 @@ class RoadDamagePage(QWidget):
             QHeaderView.ResizeMode.Stretch
         )
 
-        self.detection_table.setMinimumHeight(180)
-        results_layout.addWidget(self.detection_table)
+        self.detection_table.setMinimumHeight(220)
 
-        main_layout.addWidget(results_group, 1)
+        self.detection_table.setAlternatingRowColors(True)
 
+        self.detection_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.detection_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+
+        self.detection_table.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        results_layout.addWidget(
+            self.detection_table
+        )
+
+        main_layout.addWidget(results_group)
+
+        main_layout.addStretch(1)
+
+        # Styling.
         self.setStyleSheet("""
             QGroupBox {
                 background: white;
@@ -304,12 +491,18 @@ class RoadDamagePage(QWidget):
                 color: #172B4D;
             }
 
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 5px;
+            }
+
             QPushButton {
                 background: #2563EB;
                 color: white;
                 border: none;
                 border-radius: 6px;
-                padding: 9px 14px;
+                padding: 10px 14px;
                 font-weight: bold;
             }
 
@@ -323,12 +516,24 @@ class RoadDamagePage(QWidget):
 
             QTableWidget {
                 background: white;
+                alternate-background-color: #F8FAFC;
                 border: 1px solid #E2E8F0;
                 gridline-color: #E2E8F0;
+                color: #172B4D;
+            }
+
+            QHeaderView::section {
+                background: #EAF0F7;
+                color: #172B4D;
+                padding: 8px;
+                border: none;
+                font-weight: bold;
             }
         """)
-
     def choose_image(self):
+
+        if self.worker_thread is not None:
+            return
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -338,10 +543,21 @@ class RoadDamagePage(QWidget):
         )
 
         if file_path:
+
             self.selected_image = file_path
-            self.image_path_label.setText(file_path)
+
+            self.image_path_label.setText(
+                file_path
+            )
+
+            self.image_preview.clear_preview(
+                "Image selected. Run detection to see the result."
+            )
 
     def choose_video(self):
+
+        if self.worker_thread is not None:
+            return
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -351,17 +567,27 @@ class RoadDamagePage(QWidget):
         )
 
         if file_path:
+
             self.selected_video = file_path
-            self.video_path_label.setText(file_path)
+
+            self.video_path_label.setText(
+                file_path
+            )
+
+            self.image_preview.clear_preview(
+                "Video selected. Run detection to see its annotated preview."
+            )
 
     def detect_image(self):
 
         if not self.selected_image:
+
             QMessageBox.warning(
                 self,
                 "Image Required",
                 "Please select a road image first."
             )
+
             return
 
         self.start_detection(
@@ -372,11 +598,13 @@ class RoadDamagePage(QWidget):
     def detect_video(self):
 
         if not self.selected_video:
+
             QMessageBox.warning(
                 self,
                 "Video Required",
                 "Please select a road video first."
             )
+
             return
 
         self.start_detection(
@@ -398,6 +626,10 @@ class RoadDamagePage(QWidget):
             "Processing started. Please wait..."
         )
 
+        self.status_label.setStyleSheet(
+            "font-size: 14px; color: #64748B;"
+        )
+
         self.detection_table.setRowCount(0)
 
         self.worker_thread = QThread(self)
@@ -407,7 +639,9 @@ class RoadDamagePage(QWidget):
             source_path
         )
 
-        self.worker.moveToThread(self.worker_thread)
+        self.worker.moveToThread(
+            self.worker_thread
+        )
 
         self.worker_thread.started.connect(
             self.worker.run
@@ -445,11 +679,21 @@ class RoadDamagePage(QWidget):
 
     def set_busy(self, busy):
 
-        self.image_browse_button.setEnabled(not busy)
-        self.image_detect_button.setEnabled(not busy)
+        self.image_browse_button.setEnabled(
+            not busy
+        )
 
-        self.video_browse_button.setEnabled(not busy)
-        self.video_detect_button.setEnabled(not busy)
+        self.image_detect_button.setEnabled(
+            not busy
+        )
+
+        self.video_browse_button.setEnabled(
+            not busy
+        )
+
+        self.video_detect_button.setEnabled(
+            not busy
+        )
 
         if busy:
             self.progress.show()
@@ -462,6 +706,47 @@ class RoadDamagePage(QWidget):
 
         self.worker = None
         self.worker_thread = None
+
+    def load_video_preview(self, video_path):
+
+        """Display the first annotated frame of the processed video."""
+
+        capture = cv2.VideoCapture(str(video_path))
+
+        try:
+
+            success, frame = capture.read()
+
+            if not success or frame is None:
+
+                self.image_preview.clear_preview(
+                    "Video processing completed. "
+                    "The annotated video could not be previewed."
+                )
+
+                return
+
+            rgb_frame = cv2.cvtColor(
+                frame,
+                cv2.COLOR_BGR2RGB
+            )
+
+            height, width, channels = rgb_frame.shape
+
+            qimage = QImage(
+                rgb_frame.data,
+                width,
+                height,
+                channels * width,
+                QImage.Format.Format_RGB888
+            ).copy()
+
+            self.image_preview.set_image(
+                QPixmap.fromImage(qimage)
+            )
+
+        finally:
+            capture.release()
 
     def show_results(self, data):
 
@@ -480,15 +765,19 @@ class RoadDamagePage(QWidget):
             image_path = result.get("saved_image")
 
             if image_path:
-                pixmap = QPixmap(image_path)
+
+                pixmap = QPixmap(str(image_path))
 
                 if not pixmap.isNull():
-                    self.image_preview.setPixmap(
-                        pixmap.scaled(
-                            self.image_preview.size(),
-                            Qt.AspectRatioMode.KeepAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation
-                        )
+
+                    self.image_preview.set_image(
+                        pixmap
+                    )
+
+                else:
+
+                    self.image_preview.clear_preview(
+                        "Annotated image could not be loaded."
                     )
 
             entries = [
@@ -509,16 +798,16 @@ class RoadDamagePage(QWidget):
                 "not as unique potholes."
             )
 
-            self.image_preview.setPixmap(QPixmap())
-            self.image_preview.setText(
-                "Video processing completed. "
-                "See the annotated video path above."
+            self.load_video_preview(
+                result["output_video"]
             )
 
             entries = []
 
             for frame_record in result["detection_records"]:
+
                 for item in frame_record["detections"]:
+
                     entries.append((
                         frame_record["frame"],
                         item
@@ -531,7 +820,9 @@ class RoadDamagePage(QWidget):
             len(display_entries)
         )
 
-        for row, (frame, item) in enumerate(display_entries):
+        for row, (frame, item) in enumerate(
+            display_entries
+        ):
 
             frame_text = (
                 str(frame) if frame is not None else "-"
@@ -552,6 +843,7 @@ class RoadDamagePage(QWidget):
             ]
 
             for column, value in enumerate(values):
+
                 self.detection_table.setItem(
                     row,
                     column,
@@ -559,6 +851,7 @@ class RoadDamagePage(QWidget):
                 )
 
         if len(entries) > 300:
+
             self.status_label.setText(
                 self.status_label.text()
                 + "\nShowing the first 300 detections."

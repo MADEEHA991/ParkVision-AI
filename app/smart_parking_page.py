@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (
     QFrame,
     QFileDialog,
     QMessageBox,
+    QScrollArea,
+    QSizePolicy,
 )
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -20,14 +22,13 @@ from backend.parking_history import save_parking_result
 
 
 class ParkingDetectionWorker(QThread):
-    """Runs parking detection without blocking the desktop interface."""
+    """Runs parking detection without blocking the interface."""
 
     detection_completed = Signal(object, object, str)
     detection_failed = Signal(str)
 
     def __init__(self, detector, image_path):
         super().__init__()
-
         self.detector = detector
         self.image_path = image_path
 
@@ -58,6 +59,7 @@ class ParkingDetectionWorker(QThread):
 
 
 class ImagePreview(QLabel):
+    """Displays the complete image without cropping."""
 
     def __init__(self):
         super().__init__()
@@ -65,17 +67,31 @@ class ImagePreview(QLabel):
         self.original_pixmap = None
 
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumHeight(400)
+
+        # Fixed preview height prevents layout expansion.
+        self.setFixedHeight(440)
+
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed
+        )
+
+        self.setMinimumWidth(200)
 
         self.setStyleSheet("""
-            background: #E8EDF4;
-            border: 1px solid #D5DDE8;
-            border-radius: 10px;
-            color: #64748B;
-            font-size: 14px;
+            QLabel {
+                background: #E8EDF4;
+                border: 1px solid #D5DDE8;
+                border-radius: 10px;
+                color: #64748B;
+                font-size: 14px;
+                padding: 4px;
+            }
         """)
 
-        self.setText("Upload a parking image to begin detection")
+        self.setText(
+            "Upload a parking image to begin detection"
+        )
 
     def set_image(self, pixmap):
         self.original_pixmap = pixmap
@@ -86,10 +102,20 @@ class ImagePreview(QLabel):
         if self.original_pixmap is None:
             return
 
+        available_size = self.contentsRect().size()
+
+        if available_size.width() <= 0:
+            return
+
+        if available_size.height() <= 0:
+            return
+
+        # Fit the complete image inside the preview.
+        # KeepAspectRatio prevents cropping or distortion.
         scaled = self.original_pixmap.scaled(
-            self.size(),
+            available_size,
             Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+            Qt.TransformationMode.SmoothTransformation
         )
 
         self.setPixmap(scaled)
@@ -115,10 +141,73 @@ class SmartParkingPage(QWidget):
 
     def build_interface(self):
 
-        main_layout = QVBoxLayout(self)
+        # Main layout
 
+        main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(0)
+
+        # Scroll area
+
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+
+        self.scroll_area.setFrameShape(
+            QFrame.Shape.NoFrame
+        )
+
+        self.scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+
+        self.scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+
+        self.scroll_area.setStyleSheet("""
+            QScrollArea {
+                border: none;
+                background: transparent;
+            }
+
+            QScrollBar:vertical {
+                background: #E8EDF4;
+                width: 10px;
+                margin: 2px;
+                border-radius: 5px;
+            }
+
+            QScrollBar::handle:vertical {
+                background: #94A3B8;
+                min-height: 35px;
+                border-radius: 5px;
+            }
+
+            QScrollBar::handle:vertical:hover {
+                background: #64748B;
+            }
+
+            QScrollBar::add-line:vertical,
+            QScrollBar::sub-line:vertical {
+                height: 0px;
+            }
+        """)
+
+        # Content widget
+
+        self.content_widget = QWidget()
+
+        content_layout = QVBoxLayout(
+            self.content_widget
+        )
+
+        content_layout.setContentsMargins(
+            20, 16, 20, 20
+        )
+
+        content_layout.setSpacing(16)
+
+        # Description
 
         description = QLabel(
             "AI-powered parking occupancy detection using your "
@@ -126,38 +215,44 @@ class SmartParkingPage(QWidget):
         )
 
         description.setWordWrap(True)
+
         description.setStyleSheet(
             "font-size: 14px; color: #64748B;"
         )
 
-        main_layout.addWidget(description)
+        content_layout.addWidget(description)
 
-        # Statistics cards
+        # Statistics
 
         statistics_layout = QGridLayout()
         statistics_layout.setSpacing(12)
 
         self.total_value = self.create_stat_card(
-            statistics_layout, 0, 0, "TOTAL SPACES", "0"
+            statistics_layout, 0, 0,
+            "TOTAL SPACES", "0"
         )
 
         self.occupied_value = self.create_stat_card(
-            statistics_layout, 0, 1, "OCCUPIED", "0"
+            statistics_layout, 0, 1,
+            "OCCUPIED", "0"
         )
 
         self.available_value = self.create_stat_card(
-            statistics_layout, 1, 0, "AVAILABLE", "0"
+            statistics_layout, 1, 0,
+            "AVAILABLE", "0"
         )
 
         self.percentage_value = self.create_stat_card(
-            statistics_layout, 1, 1, "OCCUPANCY", "0%"
+            statistics_layout, 1, 1,
+            "OCCUPANCY", "0%"
         )
 
-        main_layout.addLayout(statistics_layout)
+        content_layout.addLayout(statistics_layout)
 
-        # Image controls
+        # Controls
 
         controls = QHBoxLayout()
+        controls.setSpacing(12)
 
         self.upload_button = QPushButton(
             "Upload Parking Image"
@@ -187,7 +282,9 @@ class SmartParkingPage(QWidget):
             }
         """)
 
-        self.detect_button = QPushButton("Run Detection")
+        self.detect_button = QPushButton(
+            "Run Detection"
+        )
 
         self.detect_button.setCursor(
             Qt.CursorShape.PointingHandCursor
@@ -227,29 +324,42 @@ class SmartParkingPage(QWidget):
         controls.addWidget(self.detect_button)
         controls.addStretch()
 
-        main_layout.addLayout(controls)
+        content_layout.addLayout(controls)
 
-        self.file_label = QLabel("No image selected")
+        # File information
+
+        self.file_label = QLabel(
+            "No image selected"
+        )
+
+        self.file_label.setWordWrap(True)
 
         self.file_label.setStyleSheet(
             "color: #64748B; font-size: 12px;"
         )
 
-        main_layout.addWidget(self.file_label)
+        content_layout.addWidget(self.file_label)
 
-        # Detection image
+        # Image card
 
         image_card = QFrame()
         image_card.setObjectName("module_card")
 
         image_layout = QVBoxLayout(image_card)
-        image_layout.setContentsMargins(12, 12, 12, 12)
 
-        image_heading = QLabel("Parking Detection Result")
+        image_layout.setContentsMargins(
+            12, 12, 12, 12
+        )
+
+        image_layout.setSpacing(12)
+
+        image_heading = QLabel(
+            "Parking Detection Result"
+        )
 
         image_heading.setStyleSheet(
-            "font-size: 16px; "
-            "font-weight: bold; "
+            "font-size: 16px;"
+            "font-weight: bold;"
             "color: #172B4D;"
         )
 
@@ -258,17 +368,31 @@ class SmartParkingPage(QWidget):
         image_layout.addWidget(image_heading)
         image_layout.addWidget(self.image_preview)
 
-        main_layout.addWidget(image_card, 1)
+        content_layout.addWidget(image_card)
+
+        # Status
 
         self.status_label = QLabel(
             "Upload an image and select Run Detection."
         )
 
+        self.status_label.setWordWrap(True)
+
         self.status_label.setStyleSheet(
             "color: #64748B; font-size: 12px;"
         )
 
-        main_layout.addWidget(self.status_label)
+        content_layout.addWidget(self.status_label)
+
+        # Add scrollable content
+
+        self.scroll_area.setWidget(
+            self.content_widget
+        )
+
+        main_layout.addWidget(
+            self.scroll_area
+        )
 
     def create_stat_card(
         self, grid, row, column, title, value
@@ -278,21 +402,24 @@ class SmartParkingPage(QWidget):
         card.setObjectName("module_card")
 
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(15, 14, 15, 14)
+
+        layout.setContentsMargins(
+            15, 14, 15, 14
+        )
 
         title_label = QLabel(title)
 
         title_label.setStyleSheet(
-            "font-size: 11px; "
-            "color: #64748B; "
+            "font-size: 11px;"
+            "color: #64748B;"
             "font-weight: bold;"
         )
 
         value_label = QLabel(value)
 
         value_label.setStyleSheet(
-            "font-size: 25px; "
-            "color: #14243A; "
+            "font-size: 25px;"
+            "color: #14243A;"
             "font-weight: bold;"
         )
 
@@ -324,7 +451,7 @@ class SmartParkingPage(QWidget):
             QMessageBox.warning(
                 self,
                 "Invalid Image",
-                "The selected image could not be opened."
+                "The selected parking image could not be opened."
             )
             return
 
@@ -361,27 +488,24 @@ class SmartParkingPage(QWidget):
 
     def run_detection(self):
 
-        # Reject another request while one is running.
-
         if self.is_processing:
             return
 
         if not self.image_path:
             return
 
-        # Lock controls immediately.
-
         self.is_processing = True
 
         self.detect_button.setEnabled(False)
         self.upload_button.setEnabled(False)
-        self.detect_button.setText("Processing...")
+
+        self.detect_button.setText(
+            "Processing..."
+        )
 
         self.status_label.setText(
             "Loading model and detecting parking spaces..."
         )
-
-        # Start background detection.
 
         self.worker = ParkingDetectionWorker(
             self.detector,
@@ -409,7 +533,8 @@ class SmartParkingPage(QWidget):
         self.detector = detector
 
         try:
-            # Update parking statistics.
+
+            # Update statistics
 
             self.total_value.setText(
                 str(result["total"])
@@ -427,7 +552,7 @@ class SmartParkingPage(QWidget):
                 f'{result["occupancy_percentage"]}%'
             )
 
-            # Display annotated image.
+            # Display complete annotated image
 
             annotated = result["annotated_image"]
 
@@ -450,14 +575,15 @@ class SmartParkingPage(QWidget):
                 QPixmap.fromImage(qimage)
             )
 
-            # Update main dashboard.
+            # Update dashboard
 
             if self.stats_callback:
                 self.stats_callback(result)
 
-            # Save detection history.
+            # Save parking history
 
             try:
+
                 saved_record = save_parking_result(
                     result,
                     image_path
@@ -513,11 +639,11 @@ class SmartParkingPage(QWidget):
 
     def on_worker_finished(self):
 
-        # Restore controls only after the worker has stopped.
-
         self.is_processing = False
 
-        self.detect_button.setText("Run Detection")
+        self.detect_button.setText(
+            "Run Detection"
+        )
 
         self.upload_button.setEnabled(True)
 
